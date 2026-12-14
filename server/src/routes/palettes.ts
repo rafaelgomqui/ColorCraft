@@ -1,6 +1,9 @@
 import { Router } from 'express';
 import { prisma } from '../db';
 import { authenticateToken, AuthRequest } from '../middleware/auth';
+import { sendServerError } from '../utils/errors';
+
+const HEX_COLOR = /^#[0-9A-Fa-f]{6}$/;
 
 const router = Router();
 
@@ -19,8 +22,8 @@ router.get('/', authenticateToken, async (req: AuthRequest, res) => {
     }));
     
     res.json({ success: true, palettes: parsedPalettes });
-  } catch (error: any) {
-    res.status(500).json({ success: false, message: error.message });
+  } catch (error) {
+    sendServerError(res, 'palettes/list', error);
   }
 });
 
@@ -29,8 +32,16 @@ router.post('/', authenticateToken, async (req: AuthRequest, res) => {
   try {
     const { name, colors, format, notes } = req.body;
     
-    if (!name || !colors || !Array.isArray(colors) || colors.length !== 6) {
+    if (typeof name !== 'string' || !name.trim() || name.length > 100 || !Array.isArray(colors) || colors.length !== 6) {
       return res.status(400).json({ success: false, message: 'Se requieren exactamente 6 colores y un nombre' });
+    }
+
+    if (!colors.every((c: unknown) => typeof c === 'string' && HEX_COLOR.test(c))) {
+      return res.status(400).json({ success: false, message: 'Los colores deben estar en formato HEX (#RRGGBB)' });
+    }
+
+    if ((format !== undefined && typeof format !== 'string') || (notes !== undefined && notes !== null && (typeof notes !== 'string' || notes.length > 1000))) {
+      return res.status(400).json({ success: false, message: 'Formato o notas no válidos' });
     }
 
     const palette = await prisma.palette.create({
@@ -47,8 +58,8 @@ router.post('/', authenticateToken, async (req: AuthRequest, res) => {
       success: true, 
       palette: { ...palette, colors: JSON.parse(palette.colors) }
     });
-  } catch (error: any) {
-    res.status(500).json({ success: false, message: error.message });
+  } catch (error) {
+    sendServerError(res, 'palettes/create', error);
   }
 });
 
@@ -65,8 +76,8 @@ router.delete('/:id', authenticateToken, async (req: AuthRequest, res) => {
     await prisma.palette.delete({ where: { id } });
 
     res.json({ success: true, message: 'Paleta eliminada' });
-  } catch (error: any) {
-    res.status(500).json({ success: false, message: error.message });
+  } catch (error) {
+    sendServerError(res, 'palettes/delete', error);
   }
 });
 

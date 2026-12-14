@@ -2,17 +2,34 @@ import { Router } from 'express';
 import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
 import { prisma } from '../db';
+import { rateLimit } from 'express-rate-limit';
 import { authenticateToken, AuthRequest } from '../middleware/auth';
+import { config } from '../config';
+import { sendServerError } from '../utils/errors';
 
 const router = Router();
-const JWT_SECRET = process.env.JWT_SECRET || 'secret';
 
-router.post('/register', async (req, res) => {
+// Frena ataques de fuerza bruta y relleno de credenciales.
+const authLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  limit: 10,
+  standardHeaders: 'draft-8',
+  legacyHeaders: false,
+  message: { success: false, message: 'Demasiados intentos. Inténtalo de nuevo más tarde.' },
+});
+
+const isString = (v: unknown): v is string => typeof v === 'string';
+
+router.post('/register', authLimiter, async (req, res) => {
   try {
     const { nombre, correo, usuario, contraseña } = req.body;
 
-    if (!nombre || !correo || !usuario || !contraseña) {
+    if (![nombre, correo, usuario, contraseña].every(isString) || !nombre || !correo || !usuario || !contraseña) {
       return res.status(400).json({ success: false, message: 'Todos los campos son obligatorios' });
+    }
+
+    if (contraseña.length < 8 || contraseña.length > 72) {
+      return res.status(400).json({ success: false, message: 'La contraseña debe tener entre 8 y 72 caracteres' });
     }
 
     const existingUser = await prisma.user.findFirst({
@@ -36,16 +53,16 @@ router.post('/register', async (req, res) => {
       success: true,
       user: { id: newUser.id, nombre: newUser.nombre, correo: newUser.correo, usuario: newUser.usuario }
     });
-  } catch (error: any) {
-    res.status(500).json({ success: false, message: error.message });
+  } catch (error) {
+    sendServerError(res, 'auth/register', error);
   }
 });
 
-router.post('/login', async (req, res) => {
+router.post('/login', authLimiter, async (req, res) => {
   try {
     const { usuario, contraseña } = req.body;
 
-    if (!usuario || !contraseña) {
+    if (!isString(usuario) || !isString(contraseña) || !usuario || !contraseña) {
       return res.status(400).json({ success: false, message: 'Usuario y contraseña requeridos' });
     }
 
@@ -59,15 +76,15 @@ router.post('/login', async (req, res) => {
       return res.status(401).json({ success: false, message: 'Credenciales inválidas' });
     }
 
-    const token = jwt.sign({ userId: user.id, usuario: user.usuario }, JWT_SECRET, { expiresIn: '24h' });
+    const token = jwt.sign({ userId: user.id, usuario: user.usuario }, config.jwtSecret, { algorithm: 'HS256', expiresIn: '24h' });
 
     res.json({
       success: true,
       token,
       user: { id: user.id, nombre: user.nombre, correo: user.correo, usuario: user.usuario }
     });
-  } catch (error: any) {
-    res.status(500).json({ success: false, message: error.message });
+  } catch (error) {
+    sendServerError(res, 'auth/login', error);
   }
 });
 
@@ -81,8 +98,8 @@ router.get('/me', authenticateToken, async (req: AuthRequest, res) => {
     if (!user) return res.status(404).json({ success: false, message: 'Usuario no encontrado' });
 
     res.json({ success: true, user });
-  } catch (error: any) {
-    res.status(500).json({ success: false, message: error.message });
+  } catch (error) {
+    sendServerError(res, 'auth/me', error);
   }
 });
 

@@ -3,3 +3,7 @@ node_modules
 .env
 
 /src/generated/prisma
+
+# Bases de datos locales (pueden contener usuarios y hashes)
+*.db
+*.db-journal

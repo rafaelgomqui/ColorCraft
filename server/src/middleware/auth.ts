@@ -1,7 +1,6 @@
 import { Request, Response, NextFunction } from 'express';
 import jwt from 'jsonwebtoken';
-
-const JWT_SECRET = process.env.JWT_SECRET || 'secret';
+import { config } from '../config';
 
 export interface AuthRequest extends Request {
   user?: { userId: string; usuario: string };
@@ -16,7 +15,7 @@ export const authenticateToken = (req: AuthRequest, res: Response, next: NextFun
     return;
   }
 
-  jwt.verify(token, JWT_SECRET, (err, user) => {
+  jwt.verify(token, config.jwtSecret, { algorithms: ['HS256'] }, (err, user) => {
     if (err) {
       res.status(403).json({ success: false, message: 'Token inválido' });
       return;
